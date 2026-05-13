@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>match·rec — Vista 3D</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #060606; }
+
+  #totem-canvas { display: block; width: 100vw; height: 100vh; }
+
+  /* ── HUD ── */
+  .hud-logo {
+    position: fixed; top: 20px; left: 24px;
+    font-family: 'Bebas Neue','Arial Black',sans-serif;
+    font-size: clamp(22px, 3vw, 32px);
+    color: #00ff87; letter-spacing: 4px; font-style: italic;
+    pointer-events: none; user-select: none;
+    text-shadow: 0 0 20px rgba(0,255,135,0.4);
+  }
+
+  .hud-controls {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+  }
+
+  .hud-btn {
+    background: rgba(17,17,17,0.85); border: 1.5px solid #333;
+    backdrop-filter: blur(8px); border-radius: 6px;
+    color: #fff; padding: 9px 18px; cursor: pointer;
+    font-family: 'Bebas Neue','Arial Black',sans-serif;
+    font-size: clamp(12px, 1.5vw, 14px); letter-spacing: 1px;
+    transition: all .2s;
+  }
+  .hud-btn:hover { border-color: #00ff87; color: #00ff87; }
+  .hud-btn.active { background: #00ff87; border-color: #00ff87; color: #000; }
+
+  .hud-hint {
+    position: fixed; top: 24px; right: 24px;
+    font-size: 10px; color: #444; letter-spacing: 1px;
+    text-align: right; pointer-events: none; line-height: 1.8;
+  }
+
+  .hud-back {
+    position: fixed; top: 20px; right: 24px;
+    background: rgba(17,17,17,0.85); border: 1.5px solid #333;
+    backdrop-filter: blur(8px); border-radius: 6px;
+    color: #888; padding: 7px 14px; cursor: pointer;
+    font-family: 'Bebas Neue','Arial Black',sans-serif;
+    font-size: 12px; letter-spacing: 1px; text-decoration: none;
+    transition: all .2s; display: inline-block;
+  }
+  .hud-back:hover { border-color: #00ff87; color: #00ff87; }
+
+  /* ── Zoom buttons ── */
+  .hud-zoom {
+    position: fixed; right: 24px; bottom: 24px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .zoom-btn {
+    width: 40px; height: 40px;
+    background: rgba(17,17,17,0.85); border: 1.5px solid #333;
+    backdrop-filter: blur(8px); border-radius: 6px;
+    color: #fff; font-size: 20px; line-height: 1;
+    cursor: pointer; transition: all .2s;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Bebas Neue','Arial Black',sans-serif;
+    letter-spacing: 0;
+  }
+  .zoom-btn:hover { border-color: #00ff87; color: #00ff87; }
+
+  /* ── Box dropdowns ── */
+  .box-group { position: relative; }
+  .box-dropdown {
+    position: absolute; bottom: calc(100% + 6px); left: 50%;
+    transform: translateX(-50%);
+    background: rgba(13,13,13,0.95); border: 1.5px solid #333;
+    backdrop-filter: blur(12px); border-radius: 8px;
+    overflow: hidden; display: none; flex-direction: column;
+    min-width: 100px; z-index: 20;
+  }
+  .box-dropdown.open { display: flex; }
+  .face-opt {
+    padding: 9px 16px; cursor: pointer;
+    font-family: 'Bebas Neue','Arial Black',sans-serif;
+    font-size: 13px; letter-spacing: 1px; color: #888;
+    transition: all .15s; white-space: nowrap; text-align: center;
+    border-bottom: 1px solid #1a1a1a;
+  }
+  .face-opt:last-child { border-bottom: none; }
+  .face-opt:hover { background: rgba(0,255,135,0.1); color: #00ff87; }
+  .face-opt.active { color: #00ff87; }
+
+  /* loading overlay */
+  #loading {
+    position: fixed; inset: 0; background: #060606;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px; z-index: 10; transition: opacity .5s;
+  }
+  #loading.hidden { opacity: 0; pointer-events: none; }
+  .loading-title {
+    font-family: 'Bebas Neue','Arial Black',sans-serif;
+    font-size: 32px; color: #00ff87; letter-spacing: 4px; font-style: italic;
+  }
+  .loading-bar-track { width: 200px; height: 2px; background: #1a1a1a; border-radius: 2px; }
+  .loading-bar-fill  { height: 2px; background: #00ff87; border-radius: 2px; transition: width .2s; width: 0%; }
+  .loading-label { font-size: 10px; color: #555; letter-spacing: 2px; }
+</style>
+</head>
+<body>
+
+<!-- Loading screen -->
+<div id="loading">
+  <div class="loading-title">match·rec</div>
+  <div class="loading-bar-track"><div class="loading-bar-fill" id="load-bar"></div></div>
+  <div class="loading-label" id="load-label">CARGANDO TÓTEM…</div>
+</div>
+
+<!-- Canvas fullscreen -->
+<canvas id="totem-canvas"></canvas>
+
+<!-- HUD -->
+<div class="hud-logo">match·rec</div>
+<a class="hud-back" href="editor.html">← EDITOR</a>
+
+<div class="hud-controls">
+  <button class="hud-btn" id="btn-auto">AUTO-GIRAR</button>
+
+  <div class="box-group" id="group-box1">
+    <button class="hud-btn" id="btn-box1">CAJA 1 ▾</button>
+    <div class="box-dropdown" id="dd-box1">
+      <div class="face-opt" data-box="0" data-face="A">1A — FRENTE</div>
+      <div class="face-opt" data-box="0" data-face="B">1B — ATRÁS</div>
+      <div class="face-opt" data-box="0" data-face="C">1C — DERECHA</div>
+      <div class="face-opt" data-box="0" data-face="D">1D — IZQUIERDA</div>
+    </div>
+  </div>
+
+  <div class="box-group" id="group-box2">
+    <button class="hud-btn" id="btn-box2">CAJA 2 ▾</button>
+    <div class="box-dropdown" id="dd-box2">
+      <div class="face-opt" data-box="1" data-face="A">2A — FRENTE</div>
+      <div class="face-opt" data-box="1" data-face="B">2B — ATRÁS</div>
+      <div class="face-opt" data-box="1" data-face="C">2C — DERECHA</div>
+      <div class="face-opt" data-box="1" data-face="D">2D — IZQUIERDA</div>
+    </div>
+  </div>
+
+  <div class="box-group" id="group-box3">
+    <button class="hud-btn" id="btn-box3">CAJA 3 ▾</button>
+    <div class="box-dropdown" id="dd-box3">
+      <div class="face-opt" data-box="2" data-face="A">3A — FRENTE</div>
+      <div class="face-opt" data-box="2" data-face="B">3B — ATRÁS</div>
+      <div class="face-opt" data-box="2" data-face="C">3C — DERECHA</div>
+      <div class="face-opt" data-box="2" data-face="D">3D — IZQUIERDA</div>
+    </div>
+  </div>
+
+  <button class="hud-btn" id="btn-reset">RESET</button>
+</div>
+
+<!-- Zoom buttons -->
+<div class="hud-zoom">
+  <button class="zoom-btn" id="btn-zoom-in">+</button>
+  <button class="zoom-btn" id="btn-zoom-out">−</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const TOTEM_FOLDER = 'tottem1';
+const IMAGE_EXTS   = ['jpeg', 'jpg', 'png', 'webp'];
+const faceLabels   = ['1A','1B','1C','1D','2A','2B','2C','2D','3A','3B','3C','3D'];
+
+/* ── THREE.JS SETUP ── */
+const canvas = document.getElementById('totem-canvas');
+canvas.width  = window.innerWidth;
+canvas.height = window.innerHeight;
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x060606, 1);
+renderer.shadowMap.enabled = true;
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(4, 3, 4);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+dirLight.position.set(5, 8, 5);
+scene.add(dirLight);
+const greenLight = new THREE.PointLight(0x00ff87, 1.4, 25);
+greenLight.position.set(-4, 3, -4);
+scene.add(greenLight);
+const fillLight = new THREE.PointLight(0x0088ff, 0.4, 20);
+fillLight.position.set(4, -2, 4);
+scene.add(fillLight);
+
+/* Placeholder texture */
+function makeDefaultTex(label) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = '#00ff87'; ctx.lineWidth = 3; ctx.strokeRect(6, 6, 500, 500);
+  ctx.strokeStyle = 'rgba(0,255,135,0.15)'; ctx.lineWidth = 1; ctx.strokeRect(20, 20, 472, 472);
+  ctx.fillStyle = '#00ff87'; ctx.font = 'bold 72px monospace'; ctx.textAlign = 'center';
+  ctx.fillText(label, 256, 280);
+  return new THREE.CanvasTexture(c);
+}
+
+const BOX_SIZE = 1.4;
+const BOX_GAP  = 0.06;
+const boxes         = [];
+const faceMaterials = [];
+
+const faceMap = [
+  { box: 0, face: 4 }, { box: 0, face: 5 }, { box: 0, face: 0 }, { box: 0, face: 1 },
+  { box: 1, face: 4 }, { box: 1, face: 5 }, { box: 1, face: 0 }, { box: 1, face: 1 },
+  { box: 2, face: 4 }, { box: 2, face: 5 }, { box: 2, face: 0 }, { box: 2, face: 1 },
+];
+
+for (let b = 0; b < 3; b++) {
+  const mats = new Array(6).fill(null).map(() => new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  mats[2] = new THREE.MeshBasicMaterial({ color: 0x080808 });
+  mats[3] = new THREE.MeshBasicMaterial({ color: 0x080808 });
+  mats[4] = new THREE.MeshBasicMaterial({ map: makeDefaultTex(faceLabels[b*4+0]) });
+  mats[5] = new THREE.MeshBasicMaterial({ map: makeDefaultTex(faceLabels[b*4+1]) });
+  mats[0] = new THREE.MeshBasicMaterial({ map: makeDefaultTex(faceLabels[b*4+2]) });
+  mats[1] = new THREE.MeshBasicMaterial({ map: makeDefaultTex(faceLabels[b*4+3]) });
+  faceMaterials.push(mats);
+
+  const geo  = new THREE.BoxGeometry(BOX_SIZE, BOX_SIZE, BOX_SIZE);
+  const mesh = new THREE.Mesh(geo, mats);
+  mesh.position.y = (1 - b) * (BOX_SIZE + BOX_GAP);
+  scene.add(mesh);
+  boxes.push(mesh);
+  mesh.add(new THREE.LineSegments(
+    new THREE.EdgesGeometry(geo),
+    new THREE.LineBasicMaterial({ color: 0x00ff87 })
+  ));
+}
+
+/* ── AUTO-LOAD TOTTEM ── */
+let loaded = 0;
+function onImageLoaded() {
+  loaded++;
+  const pct = Math.round(loaded / faceLabels.length * 100);
+  document.getElementById('load-bar').style.width = pct + '%';
+  document.getElementById('load-label').textContent = `CARGANDO… ${pct}%`;
+  if (loaded === faceLabels.length) {
+    setTimeout(() => document.getElementById('loading').classList.add('hidden'), 400);
+  }
+}
+
+faceLabels.forEach((label, idx) => {
+  let extIdx = 0;
+  function tryNext() {
+    if (extIdx >= IMAGE_EXTS.length) { onImageLoaded(); return; }
+    const src = `${TOTEM_FOLDER}/${label}.${IMAGE_EXTS[extIdx++]}`;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const { box, face } = faceMap[idx];
+      faceMaterials[box][face] = new THREE.MeshBasicMaterial({ map: new THREE.Texture(img) });
+      faceMaterials[box][face].map.needsUpdate = true;
+      boxes[box].material = faceMaterials[box];
+      onImageLoaded();
+    };
+    img.onerror = tryNext;
+    img.src = src;
+  }
+  tryNext();
+});
+
+/* ── PIVOT ── */
+const pivot = new THREE.Group();
+boxes.forEach(b => { scene.remove(b); pivot.add(b); });
+scene.add(pivot);
+
+/* ── INTERACTION ── */
+let autoRotate = false, isDragging = false;
+let prevMouse = { x: 0, y: 0 };
+let rotY = 0.5, rotX = 0.2;
+
+/* Mouse */
+canvas.addEventListener('mousedown',  e => { isDragging = true; prevMouse = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('mousemove',  e => {
+  if (!isDragging) return;
+  rotY += (e.clientX - prevMouse.x) * 0.008;
+  rotX = Math.max(-1.4, Math.min(1.4, rotX + (e.clientY - prevMouse.y) * 0.008));
+  prevMouse = { x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('mouseup',    () => isDragging = false);
+canvas.addEventListener('mouseleave', () => isDragging = false);
+
+/* Touch */
+let pinchDist0 = null;
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    isDragging = true;
+    prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  } else if (e.touches.length === 2) {
+    isDragging = false;
+    pinchDist0 = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+  }
+}, { passive: true });
+
+canvas.addEventListener('touchmove', e => {
+  if (e.touches.length === 1 && isDragging) {
+    rotY += (e.touches[0].clientX - prevMouse.x) * 0.01;
+    rotX = Math.max(-1.4, Math.min(1.4, rotX + (e.touches[0].clientY - prevMouse.y) * 0.01));
+    prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  } else if (e.touches.length === 2 && pinchDist0 !== null) {
+    const d = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    camera.position.multiplyScalar(pinchDist0 / d);
+    camera.position.clampLength(2, 16);
+    pinchDist0 = d;
+  }
+}, { passive: true });
+
+canvas.addEventListener('touchend', e => {
+  if (e.touches.length === 0) { isDragging = false; pinchDist0 = null; }
+}, { passive: true });
+
+/* Scroll zoom */
+canvas.addEventListener('wheel', e => {
+  camera.position.multiplyScalar(1 + e.deltaY * 0.001);
+  camera.position.clampLength(2, 16);
+}, { passive: true });
+
+/* ── ZOOM BUTTONS ── */
+document.getElementById('btn-zoom-in').onclick  = () => { camera.position.multiplyScalar(0.85); camera.position.clampLength(2, 16); };
+document.getElementById('btn-zoom-out').onclick = () => { camera.position.multiplyScalar(1.18); camera.position.clampLength(2, 16); };
+
+/* ── FACE CAMERA POSITIONS ── */
+const DIST = 4.5;
+const faceCamera = {
+  A: (y) => ({ x: 0,    y: y + 0.3, z:  DIST }), // front +Z
+  B: (y) => ({ x: 0,    y: y + 0.3, z: -DIST }), // back  -Z
+  C: (y) => ({ x:  DIST, y: y + 0.3, z: 0    }), // right +X
+  D: (y) => ({ x: -DIST, y: y + 0.3, z: 0    }), // left  -X
+};
+
+function closeAllDropdowns() {
+  document.querySelectorAll('.box-dropdown').forEach(d => d.classList.remove('open'));
+  document.querySelectorAll('#btn-box1,#btn-box2,#btn-box3').forEach(b => b.classList.remove('active'));
+}
+
+/* Box buttons toggle their dropdown */
+['btn-box1','btn-box2','btn-box3'].forEach((id, i) => {
+  const btn = document.getElementById(id);
+  const dd  = document.getElementById(`dd-box${i + 1}`);
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    const isOpen = dd.classList.contains('open');
+    closeAllDropdowns();
+    if (!isOpen) {
+      dd.classList.add('open');
+      btn.classList.add('active');
+    }
+  };
+});
+
+/* Face options aim camera at that face */
+document.querySelectorAll('.face-opt').forEach(opt => {
+  opt.onclick = (e) => {
+    e.stopPropagation();
+    const boxIdx = parseInt(opt.dataset.box);
+    const face   = opt.dataset.face;
+    const targetY = (1 - boxIdx) * (BOX_SIZE + BOX_GAP);
+    const pos = faceCamera[face](targetY);
+    camera.position.set(pos.x, pos.y, pos.z);
+    camera.lookAt(0, targetY, 0);
+    rotX = 0; rotY = 0;
+    document.querySelectorAll('.face-opt').forEach(o => o.classList.remove('active'));
+    opt.classList.add('active');
+    closeAllDropdowns();
+  };
+});
+
+/* Click outside closes dropdowns */
+document.addEventListener('click', closeAllDropdowns);
+
+/* Buttons */
+document.getElementById('btn-auto').onclick = function () {
+  autoRotate = !autoRotate;
+  this.classList.toggle('active', autoRotate);
+};
+document.getElementById('btn-reset').onclick = () => {
+  rotX = 0.2; rotY = 0.5;
+  camera.position.set(4, 3, 4);
+  camera.lookAt(0, 0, 0);
+  document.querySelectorAll('.face-opt').forEach(o => o.classList.remove('active'));
+};
+
+/* ── RENDER LOOP ── */
+let t = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  t += 0.01;
+  if (autoRotate && !isDragging) rotY += 0.006;
+  pivot.rotation.y = rotY;
+  pivot.rotation.x = rotX;
+  greenLight.intensity = 1.2 + 0.4 * Math.sin(t);
+  renderer.render(scene, camera);
+}
+animate();
+
+/* ── RESIZE ── */
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+</script>
+</body>
+</html>
